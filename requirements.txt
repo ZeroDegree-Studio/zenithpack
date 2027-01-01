@@ -1,0 +1,3 @@
+# Python 3.10+
+# 侧表 PPMd 后端依赖
+pyppmd

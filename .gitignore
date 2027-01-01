@@ -1,0 +1,14 @@
+# Rust 构建产物
+target/
+
+# 压缩存档与基准产物不纳入版本控制
+*.qpk
+bench_data/
+bench_out/
+
+# Python 缓存
+__pycache__/
+.pytest_cache/
+
+# 临时工作目录
+_tmp*/
