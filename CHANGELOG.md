@@ -1,19 +1,21 @@
-# 变更记录
+# Changelog
 
-本文件记录格式与压缩方案的版本演进。所有数值均为对应版本当时的实测快照，**只在该版本口径下成立**；基准口径与复现方式见 `docs/BENCHMARKS.md`。单位采用十进制 MB（1 MB = 10^6 B）。
+**English** | [简体中文](CHANGELOG.zh-CN.md)
 
-## 版本演进表
+This file records the evolution of the format and compression scheme. All numbers are snapshots measured at the time of their version and **hold only under that version's scope**; the current authoritative methodology and reproduction steps live in [docs/BENCHMARKS.md](docs/BENCHMARKS.md). Units are decimal MB (1 MB = 10^6 B).
 
-| 版本 | 主要改动 | 说明 |
+## Versions
+
+| Version | Main changes | Notes |
 |---|---|---|
-| **1.0.0** | 首个公开发布版本 | 见下 |
+| **1.0.0** | First public release | see below |
 
 ## 1.0.0
 
-首个公开发布版本，包含完整的压缩-解包-校验链路与全部领域引擎：
+First public release, with the complete compress / decompress / verify pipeline and all domain engines:
 
-- **daily 主码流**：Rust 区间编码器 + 15 流列语义变换；close/open/high/low 残差上下文含前日振幅桶；涨跌停限价通道；段表 10 的幂次吸附编码；原样例外通道。
-- **语义关系**：换手率股本分段反推；pctChg 双舍入管线零比特通道；复权因子表全市场派生（ADJ2 市场段），编码端逐片段回读校验，失败整体回退。
-- **侧表**：语义列式编码（QPS1），LZMA / PPMd order 16 择优。
-- **容器**：QPK2 外层布局，末尾 4 字节 CRC32；解码侧对畸形归档施加分配上限与条目名越界校验。
-- **工具**：合成数据集生成器（`bench/synth.py`）与端到端基准（`bench/run_bench.py`），全部发布口径数字可复现。
+- **Daily main stream**: Rust range coder with 15 column-semantic streams; close/open/high/low residual contexts include the previous amplitude bucket; limit-price channel; segment table with power-of-ten snapping; verbatim exception channel.
+- **Semantic relations**: turnover derived by float-capital segmentation; pctChg dual rounding-pipeline zero-bit channel; adjustment-factor table derived market-wide (ADJ2 segment) with per-piece read-back verification and whole-segment fallback on mismatch.
+- **Side tables**: semantic column encoding (QPS1), best-of LZMA / PPMd order 16.
+- **Container**: QPK2 outer layout with a trailing 4-byte CRC32; decoder allocation caps and entry-name traversal guards.
+- **Tooling**: synthetic dataset generator (`bench/synth.py`) and end-to-end benchmark (`bench/run_bench.py`), so all release numbers are reproducible.

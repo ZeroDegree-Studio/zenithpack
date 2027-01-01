@@ -12,7 +12,7 @@
 
 ## 结果速览
 
-数字全部来自仓库内置的合成数据集基准（结构特征对齐真实市场，可一键复现，见 `docs/BENCHMARKS.md`）：
+数字全部来自仓库内置的合成数据集基准（结构特征对齐真实市场，可一键复现，见 `docs/BENCHMARKS.zh-CN.md`）：
 
 | 指标 | 数值 | 口径 |
 |---|---|---|
@@ -67,15 +67,15 @@ python scripts/verify_release.py --archive <存档.qpk> --source <源目录>
     <其他参考表>.csv.gz          # 侧表，语义列式编码
 ```
 
-路径包含 `/daily/` 且以 `.csv.gz` 结尾的文件按日线处理，其余为侧表；解压产物恢复同一布局。字节级格式定义见 `docs/FORMAT.md`。
+路径包含 `/daily/` 且以 `.csv.gz` 结尾的文件按日线处理，其余为侧表；解压产物恢复同一布局。字节级格式定义见 `docs/FORMAT.zh-CN.md`。
 
 ## 文档导航
 
-- `docs/ARCHITECTURE.md`：编码器总体结构、语义关系与解码防护。
-- `docs/FORMAT.md`：唯一格式权威；四层容器字节布局、码流不变量与固化参数。
-- `docs/BENCHMARKS.md`：基准口径、复现方式与负面结果记录。
-- `CONTRIBUTING.md`：构建、测试、实验与写作规范。
-- `CHANGELOG.md`：版本演进。
+- `docs/ARCHITECTURE.zh-CN.md`：编码器总体结构、语义关系与解码防护。
+- `docs/FORMAT.zh-CN.md`：唯一格式权威；四层容器字节布局、码流不变量与固化参数。
+- `docs/BENCHMARKS.zh-CN.md`：基准口径、复现方式与负面结果记录。
+- `CONTRIBUTING.zh-CN.md`：构建、测试、实验与写作规范。
+- `CHANGELOG.zh-CN.md`：版本演进。
 
 ## 范围与限制
 

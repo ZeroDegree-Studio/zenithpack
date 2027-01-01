@@ -1,57 +1,59 @@
-# 基准与数字（唯一权威）
+# Benchmarks and Numbers (Authoritative)
 
-本文件是全部压缩数字的唯一权威来源。所有数值均标注口径：**实测**（在本仓库工具产出的数据集上实跑）、**估计**（经验熵或离线推算）、**外推**（样本比例推算）。发布数字基于合成数据集，复现命令见下；历史版本数值仅在 `CHANGELOG.md` 中按版本标注保留。
+**English** | [简体中文](BENCHMARKS.zh-CN.md)
 
-## 一、合成数据集口径
+This file is the sole authority for all compression numbers. Every value is annotated with its scope: **measured** (run on datasets produced by this repository's tools), **estimated** (empirical entropy or offline calculation), **extrapolated** (scaled from samples). Release numbers are based on the synthetic dataset with reproduction commands below; historical values live only in [CHANGELOG.md](../CHANGELOG.md), versioned.
 
-`bench/synth.py` 按压缩引擎的语义规则生成确定性语料（同参数与种子逐字节相同）：
+## 1. The synthetic dataset
 
-| 参数 | 取值 |
+`bench/synth.py` generates deterministic corpus aligned with the engine's semantic rules (identical bytes for identical parameters and seed):
+
+| Parameter | Value |
 |---|---|
-| 命令 | `python bench/synth.py --out <dir> --stocks 1200 --seed 42` |
-| 区间 | 2015-01-01 至 2024-12-31，交易日 2,530 天（工作日近似，剔除固定节假日） |
-| 规模 | 1,200 只证券，2,276,529 行日线 |
-| 板块 | 沪/深主板、创业板、科创板、北交所，代码不重复 |
-| 结构特征 | 除权跳变驱动的复权链、双舍入管线 pctChg、股本分段换手率、板块涨跌停（含精确触板行）、停牌缺失行、原样例外行、量额尾数偏斜 |
+| Command | `python bench/synth.py --out <dir> --stocks 1200 --seed 42` |
+| Period | 2015-01-01 to 2024-12-31, 2,530 trading days (weekday approximation minus a fixed holiday set) |
+| Size | 1,200 securities, 2,276,529 daily rows |
+| Boards | SH/SZ main, ChiNext, STAR, BSE; codes unique |
+| Structural features | ex-dividend-driven adjustment chains, dual-pipeline pctChg, capital-segment turnover, board limit prices with exact limit hits, suspension rows, verbatim exception rows, remainder skew |
 
-统计特征取公开市场常识量级。**不同语料的绝对比率不可互比**：合成集不含财务侧表等额外语料，与任何真实数据集的数字并列时只能比较倍率关系，不能比较绝对体积。
+Statistical characteristics follow publicly known market magnitudes. **Absolute ratios are not comparable across corpora**: the synthetic set contains no financial side tables, so when juxtaposed with any real dataset only the relative gains transfer, never the absolute sizes.
 
-## 二、结果表（实测）
+## 2. Results (measured)
 
-复现：`python bench/run_bench.py --src <合成集目录> --work <产物目录>`。
+Reproduce with `python bench/run_bench.py --src <synthetic dir> --work <output dir>`.
 
-| 指标 | 数值 |
+| Metric | Value |
 |---|---|
-| 源目录磁盘占用（.csv.gz） | 75.21 MB |
-| 解压内容（明文 CSV） | 250.60 MB |
-| **QPK2 存档** | **21.22 MB**（daily 21.06 + 侧表 0.05 + 元数据 0.11） |
-| 相对源目录磁盘 | 3.54 × |
-| 相对解压内容 | 11.81 × |
-| adjust 表派生覆盖率 | 1,200 / 1,200 文件 |
-| 耗时（压缩 / 解压 / 校验） | 9 s / 9 s / 1 s |
-| 无损校验 | 2,402 个文件，内容 SHA-256 零差异 |
+| Source directory on disk (.csv.gz) | 75.21 MB |
+| Extracted content (plain CSV) | 250.60 MB |
+| **QPK2 archive** | **21.22 MB** (daily 21.06 + side 0.05 + metadata 0.11) |
+| vs source directory on disk | 3.54 × |
+| vs extracted content | 11.81 × |
+| Adjust-table derivation coverage | 1,200 / 1,200 files |
+| Time (compress / decompress / verify) | 9 s / 9 s / 1 s |
+| Lossless verification | 2,402 files, SHA-256 identical |
 
-## 三、通用压缩器对照（实测）
+## 3. Generic-compressor comparison (measured)
 
-对同一合成集逐文件执行通用压缩（`bench/compare_generic.py`），通用压缩器不理解列语义，差距即领域建模的贡献：
+The same dataset, compressed per file by generic tools (`bench/compare_generic.py`). Generic compressors understand no column semantics; the gap is what domain modeling buys:
 
-| 对比对象 | 体积 | 相对明文 | 耗时 | 口径 |
+| Contender | Size | vs plain | Time | Scope |
 |---|---|---|---|---|
-| ZenithPack QPK2 | **21.22 MB** | **11.81 ×** | 9 s（压缩） | 实测 |
-| xz -9e（逐文件） | 59.25 MB | 4.23 ×（存档为其 2.79 ×） | 121 s | 实测 |
-| PPMd order-16（逐文件） | 60.20 MB | 4.16 ×（存档为其 2.84 ×） | 25 s | 实测 |
+| ZenithPack QPK2 | **21.22 MB** | **11.81 ×** | 9 s (compress) | measured |
+| xz -9e (per file) | 59.25 MB | 4.23 × (archive is **2.79 × smaller**) | 121 s | measured |
+| PPMd order-16 (per file) | 60.20 MB | 4.16 × (archive is **2.84 × smaller**) | 25 s | measured |
 
-## 四、负面结果记录
+## 4. Negative results
 
-探索过但不落地的方案，保留方法与数字以避免重复试错：
+Explored but not adopted; methods and numbers are kept to avoid re-treading:
 
-| 假设 | 结果 | 结论 | 口径 |
+| Hypothesis | Result | Conclusion | Scope |
 |---|---|---|---|
-| 分块并行熵编码（每块重置模型） | 码流增量 K=2 +0.044、K=4 +0.109、K=8 +0.212、K=16 +0.376 MB（真实数据集口径）；核心编码耗时 18.9 → 10.4 / 6.7 / 4.3 / 3.0 s | 不落地：体积代价与"比例优先"原则冲突；探针保留为 `core/examples/chunk_probe.rs` | 实测 |
-| CM logistic 混合（位模型子集） | 7.561 → 7.472 bits/行（−1.17%），外推约 −0.18 MB；APM/SSE 无增益；解码位运算同步变慢 | 暂不落地：收益不抵工程成本 | 实测（位模型子集）+ 外推 |
+| Block-parallel entropy coding (per-block model reset) | Stream growth K=2 +0.044, K=4 +0.109, K=8 +0.212, K=16 +0.376 MB; core encode time 18.9 -> 10.4 / 6.7 / 4.3 / 3.0 s | Not adopted: the size cost conflicts with the size-first principle; probe kept as `core/examples/chunk_probe.rs` | measured |
+| CM logistic mixing (bit-model subset) | 7.561 -> 7.472 bits/row (−1.17%), extrapolated ≈ −0.18 MB; APM/SSE add nothing; decode bit-ops slow down | Not adopted: gain does not justify the engineering cost | measured (bit-model subset) + extrapolated |
 
-## 五、方法说明
+## 5. Methodology
 
-- 留出评估：新通道的设计与调参在样本子集上完成，最终数字以全集实跑为准；两者不混用。
-- 合成集的作用是**可复现性与回归防护**：引擎任何改动导致存档字节或校验结果变化，都会立即体现在基准输出中。
-- 真实数据上的绝对数字取决于语料本身（侧表构成、历史长度、板块分布），请以自备数据集用同一工具链实跑获取。
+- Held-out evaluation: new channels are designed and tuned on a sample subset; final numbers always come from full runs, never mixed.
+- The synthetic set exists for **reproducibility and regression protection**: any engine change that alters archive bytes or verification results shows up immediately in the benchmark output.
+- Absolute numbers on real data depend on the corpus (side-table composition, history length, board mix); run the same toolchain on your own dataset for those.

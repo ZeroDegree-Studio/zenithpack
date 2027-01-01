@@ -1,42 +1,44 @@
-# 贡献指南
+# Contributing
 
-## 构建与测试
+**English** | [简体中文](CONTRIBUTING.zh-CN.md)
 
-依赖：Python 3.10+、Rust 工具链（stable）、`pyppmd`。
+## Build and tests
+
+Requirements: Python 3.10+, a stable Rust toolchain, and `pyppmd`.
 
 ```bash
 cd core && cargo build --release && cargo test
 cd .. && pip install -r requirements.txt && python -m pytest tests -q
 ```
 
-端到端冒烟（生成小规模合成集并完整走一遍压缩/解压/校验）：
+End-to-end smoke (generate a small synthetic set and run the full compress / decompress / verify pipeline):
 
 ```bash
 python bench/synth.py --out bench_data --stocks 60 --start 2020-01-01 --end 2022-12-31
 python bench/run_bench.py --src bench_data --work bench_out
 ```
 
-`lossless` 必须为 `True`；任何改动后此校验不过，改动不能合入。
+`lossless` must be `True`. A change that breaks this check cannot be merged.
 
-## 实验与数字规范
+## Experiment and number conventions
 
-所有进入文档的数字必须标注口径，且能从仓库内工具复现：
+Every number that enters the documentation must carry its scope and be reproducible from the repository's tools:
 
-- **实测**：在本仓库工具产出的数据集（合成集或明确标注的自备集）上实跑。
-- **估计**：经验熵或离线推算，须给出方法。
-- **外推**：由样本比例推算，不得与实测并列表述为同级结果。
+- **measured**: actually run on datasets produced by this repository (synthetic, or a clearly annotated set of your own);
+- **estimated**: empirical entropy or offline calculation, with the method stated;
+- **extrapolated**: scaled from samples; never presented as equivalent to measured results.
 
-负面结果与实测同等重要：探索过但不落地的方案（收益不抵成本、与既定原则冲突等）记录在 `docs/BENCHMARKS.md` 的负面结果表中，保留方法与数字，避免重复试错。
+Negative results matter as much as positive ones. Approaches that were explored but not adopted (gain does not justify the cost, conflicts with a stated principle, ...) are recorded with method and numbers in the negative-results table of [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
-## 代码与文档写作规范
+## Code and documentation conventions
 
-- 注释与文档只回答三件事：**这是什么、为什么这样设计、约束是什么**。不写过程叙述（"原来是 X，后来改成 Y"、"与上一版对齐"、"实验中发现"），不写未完成状态的自我说明。
-- `docs/FORMAT.md` 是字节布局的唯一权威；改动码流的 PR 必须同步更新它，并升格 `CHANGELOG.md` 版本。
-- `qpk/config.py` 与 `core/src/config.rs` 中的格式常量取值冻结：修改任何一个都会改变码流，必须与格式版本变更一起评审。
+- Comments and docs answer three questions: **what it is, why it is designed this way, what the constraint is**. No process narration ("used to be X, changed to Y", "aligned with the previous version", "we found during experiments") and no self-commentary on unfinished states.
+- [docs/FORMAT.md](docs/FORMAT.md) is the sole authority on byte layout; a PR that changes the bitstream must update it and bump [CHANGELOG.md](CHANGELOG.md).
+- Format constants in `qpk/config.py` and `core/src/config.rs` are frozen: touching any of them changes the bitstream and must be reviewed together with a format-version change.
 
-## 格式变更流程
+## Format-change workflow
 
-1. 在 `docs/FORMAT.md` 修改布局或参数定义；
-2. 同步 Rust 与 Python 两侧实现；
-3. 跑全量测试与端到端冒烟，确认旧存档的兼容性影响并在 `CHANGELOG.md` 的兼容矩阵中登记；
-4. 基准数字用 `bench/run_bench.py` 重测后更新 `docs/BENCHMARKS.md`。
+1. Update the layout or parameter definitions in [docs/FORMAT.md](docs/FORMAT.md).
+2. Apply the corresponding changes on both the Rust and Python sides.
+3. Run the full test suite and the end-to-end smoke check; record any backward-compatibility impact in the compatibility matrix of [CHANGELOG.md](CHANGELOG.md).
+4. Re-run `bench/run_bench.py`, update [docs/BENCHMARKS.md](docs/BENCHMARKS.md), and commit.

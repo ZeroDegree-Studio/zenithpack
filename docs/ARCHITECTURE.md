@@ -1,69 +1,71 @@
-# 架构总览
+# Architecture Overview
 
-本文件描述编码器的总体结构、压缩率所依赖的语义关系、以及解码防护。字节级格式契约见 `FORMAT.md`；基准与复现方式见 `BENCHMARKS.md`。
+**English** | [简体中文](ARCHITECTURE.zh-CN.md)
 
-## 一、总体结构
+This file describes the overall structure of the encoder, the semantic relations that determine the compression ratio, and the decoder hardening. The byte-level format contract lives in [FORMAT.md](FORMAT.md); benchmarks and reproduction steps in [BENCHMARKS.md](BENCHMARKS.md).
 
-编码器由 Rust 核心与 Python 封装两层组成。
+## 1. Overall structure
 
-- **Rust 核心**：单个自适应区间编码器（range coder，LZMA 风格 32-bit range）。位（Bit）与符号（Sym）两类自适应模型，Sym 上限 32768，Bit 学习率 1/32。分桶后仅前两位使用自适应位模型，其余位按 1 bit 直通。核心负责日线数据逐列变换、上下文建模、段表构造与主码流输出。
-- **Python 封装**：负责目录枚举、日线 gunzip、侧表语义打包、adjust 表派生、压缩后端择优、容器拼装与内容校验。侧表在 LZMA（pb0, lc4, preset 9e）与 PPMd（order 16，内存 1 GiB）之间按压缩后体积择优。
+The encoder has two layers: a Rust core and a Python wrapper.
 
-产物为单一自描述存档：daily 主码流 + 语义侧表 + 元数据 + CRC32。解包为整档顺序流程，不提供随机读或块级索引。
+- **Rust core**: a single adaptive range coder (LZMA-style 32-bit range) with two adaptive model families, Bit and Sym. Sym caps at 32768; Bit learns at 1/32. Within a bucket, only the first two bits use adaptive bit models; the remaining bits pass through at fixed probability. The core performs per-column transforms, context modeling, segment-table construction, and main-stream output for the daily data.
+- **Python wrapper**: directory enumeration, daily-bar gunzip, side-table semantic packing, adjust-table derivation, backend selection between LZMA (pb0, lc4, preset 9e) and PPMd (order 16, 1 GiB memory) by compressed size, container assembly, and content verification.
 
-## 二、设计所依赖的结构不变量
+The product is a single self-describing archive: daily main stream + semantic side table + metadata + CRC32. Decoding is a sequential whole-archive process; there is no random access or block index.
 
-领域引擎建立在日线数据的稳定形态之上，全部经编码/解码往返验证：
+## 2. Structural invariants the design relies on
 
-- 14 列固定表头，`code` 列由文件名推导（`d_sh600000.csv` → `sh.600000`），零成本重建。
-- 价格 5 列与 `amount` 全部落在 0.01 元格，文本为固定 4 位小数且末两位恒为零；`turn` 与 `pctChg` 固定 6 位小数。
-- `low ≤ min(open,close) ≤ max(open,close) ≤ high`；`preclose` 的绝对多数等于上一行 `close`，不等者即除权日。
-- `adjustflag` 恒为 `3`；`tradestatus`、`isST` 属于 {0,1}。
-- 涨跌停日的收盘价等于按板块与 ST 状态推出的参考价。
-- 换手率由成交量与分段常数股本决定；复权因子链由除权跳变逐日决定。
+The domain engine rests on stable regularities of the daily-bar data, all verified by encode/decode round-trips:
 
-任何一条不变量被破坏时，对应列回退到通用残差编码，无损性不受影响——回退路径是设计的一部分，而非异常处理。
+- A fixed 14-column header; the `code` column is derived from the file name (`d_sh600000.csv` -> `sh.600000`) at zero cost.
+- The five price columns and `amount` sit on a 0.01-yuan grid, rendered as fixed 4-decimal text whose last two digits are always zero; `turn` and `pctChg` use exactly 6 decimals.
+- `low <= min(open,close) <= max(open,close) <= high`; `preclose` equals the previous row's `close` for the overwhelming majority of rows, and any exception is an ex-dividend day.
+- `adjustflag` is always `3`; `tradestatus` and `isST` belong to {0,1}.
+- On limit days, close equals the reference price derived from the board rules and the ST state.
+- Turnover is determined by volume and a piecewise-constant float capital; the adjustment-factor chain follows ex-dividend jumps.
 
-## 三、决定压缩率的语义关系
+When any invariant breaks, the affected column falls back to generic residual encoding and losslessness is unaffected — the fallback path is part of the design, not error handling.
 
-### 1. 换手率可由成交量推导
+## 3. The semantic relations that set the compression ratio
 
-`turn`（1e-6 百分比单位）满足 `turn ≈ round_g(volume × 10^8 / 流通股本 S)`，其中 S 为分段常数整数，粒度 `g`（1 或 100）按结果是否为 100 的倍数推断。编码端通过区间求交识别 S 分段：对每行样本 `v/t` 建立有理数区间并取交集，交集断裂处切分；每段在可行区间内选取可被 `10^k` 整除、且靠近前段的最整值。解码端只需段表即可完全复现 `turn` 的预测值，流中仅存残差与段参数。
+### 1. Turnover is derivable from volume
 
-### 2. pctChg 是派生列
+`turnover` (in 1e-6 percent units) satisfies `turnover ≈ round_g(volume × 10^8 / float capital S)`, where S is piecewise constant and the granularity `g` (1 or 100) is inferred from whether the result is a multiple of 100. The encoder identifies S segments by interval intersection: each row yields a rational interval for `v/t`; segments split where the intersection breaks. Within a feasible interval the chosen S is the most "round" value divisible by `10^k` closest to the previous segment. The decoder needs only the segment table to reproduce the predictor exactly; the stream carries just residuals and segment parameters.
 
-涨跌幅并非独立噪声，而是由两条确定性舍入管线从 `(close, preclose)` 生成：
+### 2. pctChg is a derived column
 
-| 管线 | 规则 |
+The change percentage is not independent noise; it is generated from `(close, preclose)` by one of two deterministic rounding pipelines:
+
+| Pipeline | Rule |
 |---|---|
-| 4 位小数管线 | 百分数保留 4 位小数，`round_half_up((c−pc)×1e6/pc) × 100` 精确复现 |
-| f32 管线 | 依次 `f32(c/100)`、`f32(pc/100)`、差商再乘 100，`round_half_up(×1e6)` 复现数据源浮点行为 |
+| 4-decimal pipeline | percent to 4 decimals, reproduced exactly by `round_half_up((c−pc)×1e6/pc) × 100` |
+| f32 pipeline | `f32(c/100)`, `f32(pc/100)`, difference quotient times 100, `round_half_up(×1e6)` — reproducing the data source's floating-point behavior |
 
-编码时先试 4 位管线，未命中再试 f32 管线，仍未命中落入库上下文的兜底残差。管线标志位以 `(前两次标志, 年份)` 为上下文的位模型编码，年际管线切换本身也是可建模的信号。
+Encoding tries the 4-decimal pipeline first, then the f32 pipeline, and falls back to a bucket-context residual otherwise. The pipeline flag itself is modeled with a bit model over `(previous two flags, year)`; year-to-year pipeline switching is a signal in its own right.
 
-### 3. adjust 表整体可由日线派生
+### 3. The whole adjust table is derivable from daily data
 
-复权因子序列不携带独立于行情的随机量：
+The adjustment-factor sequence carries no market randomness of its own:
 
-- 日线中 `preclose != 前日 close` 的行即除权日，比率 `ratios[date] = 前日close / preclose`。
-- 后复权因子满足 `back_t = round_half_up(back_{t-1} × ratios[t])`，链式逐行重建，仅残差入流；前复权因子按 `fore_t = round_half_up(back_t / k_back)`（`k_back` 为末个派生行的 back）。
-- 非派生行与日历外行按相对前行的差分编码；`adjustFactor` 与 back 或 fore 相等时以 2 bit 标志位（sel）表示，无需逐行数值。
+- Rows where `preclose != previous close` are ex-dividend days; the ratio is `ratios[date] = prev close / preclose`.
+- The backward factor satisfies `back_t = round_half_up(back_{t-1} × ratios[t])`, rebuilt row by row; only residuals enter the stream. The forward factor follows `fore_t = round_half_up(back_t / k_back)` with `k_back` the last derived row's back.
+- Non-derived and out-of-calendar rows are delta-coded against the previous row; when `adjustFactor` equals back or fore, a 2-bit flag (sel) replaces the value.
 
-全市场派生结果写入单个虚拟侧表条目 `股市/adjust/.derived`，五条同质流（日期差 / 行类别 / back 残差 / fore 残差 / adjf 差分）分别以 raw LZMA1 压缩。编码端对每个文件片段用自身流片段即时回读比对，任一字节不一致即整体回退。实现见 `qpk/adjust_derived.py`，字节布局见 `FORMAT.md` 第五节。
+The market-wide derivation is stored as a single virtual side entry `股市/adjust/.derived`, with five homogeneous streams (date deltas / row kinds / back residuals / fore residuals / adjf deltas) each compressed with raw LZMA1. After encoding, every piece is immediately re-decoded from its own stream slices and compared against the source; any mismatch rolls the whole segment back. Implementation: `qpk/adjust_derived.py`; byte layout: [FORMAT.md](FORMAT.md), section 5.
 
-性能上，日线明文不做整表解析：`_daily_info` 逐行只比较首列日期是否命中本文件 adjust 日期集合，仅对命中行及其前一行解析 close/preclose 计算比率；未命中行不建对象、不校验。编解码两侧共用该函数，保证派生行判定一致。
+For performance the daily plaintext is never parsed in full: `_daily_info` scans line prefixes and only extracts close/preclose for rows whose date is in the adjust-date set (plus their predecessors); all other lines are neither parsed nor validated. Both sides share this function, which is what keeps derived-row detection consistent.
 
-### 4. 涨跌停限价通道
+### 4. The limit-price channel
 
-按代码前缀判定板块（主板 10%、ST 5%、科创 20%、创业板按 2020-08-24 分界 20%/10%、北交所 30%），结合前收盘价 `round_half_up` 推出涨跌停价，输出 `none/up/down` 符号流。命中行免编 close 差分，只付符号代价。规则未覆盖的特例由符号流上下文自然吸收。
+The board is determined from the code prefix (main board 10%, ST 5%, STAR 20%, ChiNext 20%/10% split at 2020-08-24, BSE 30%) and the reference price is computed by `round_half_up` from the previous close, producing a `none/up/down` symbol stream. Hit rows skip the close delta entirely and pay only the symbol cost. Special cases outside the rules are absorbed naturally by the symbol-stream context.
 
-## 四、区间编码器与模型设计
+## 4. Range coder and model design
 
-- **流结构**：15 个流（nrows/dates/segments/preclose/close/open/high/low/flags/volume/amount/turn/pctChg 及位流）按行交织，调用顺序即码流契约。
-- **整数编码**：变长整数先编长度位 k，再按位置编有效位；低 2 位自适应、高位等概率直通。
-- **上下文**：close/open/high/low 的残差按 (前次幅度桶, 价格档, 振幅桶) 组合；volume 商按 (前日量级, 前二量级, 当日振幅桶)；amount 残差按 (量纲桶, 前次残差量级)，预测器为 OHLC 加权 `mid_w32`。
-- **桶符号表**：Sym 先验按各列实际字母表收缩，未用符号不占概率质量。
+- **Stream structure**: 15 streams (nrows/dates/segments/preclose/close/open/high/low/flags/volume/amount/turn/pctChg plus the bit streams) are interleaved per row; the call order is the bitstream contract.
+- **Integer coding**: a variable-length integer first codes the length k, then the significant bits position by position; the low 2 bits are adaptive, higher bits pass through at fixed probability.
+- **Contexts**: close/open/high/low residuals combine (previous magnitude bucket, price level, amplitude bucket); the volume quotient uses (previous magnitude, previous-2 magnitude, current amplitude bucket); the amount residual uses (dimension bucket, previous residual magnitude) with the OHLC-weighted `mid_w32` predictor.
+- **Shrunk priors**: Sym priors shrink to each column's actual alphabet; unused symbols occupy no probability mass.
 
-## 五、解码防护
+## 5. Decoder hardening
 
-解码器把归档视为不可信输入：元数据原始长度、单文件行数与段数在分配前有硬上限；元数据计数不直接用于预分配；条目名拒绝 `..`、盘符与绝对路径，禁止写出输出目录；外层容器先验 CRC32 再解析。全部限值远高于合法归档的实际规模，见 `FORMAT.md` 第八节。
+The decoder treats the archive as untrusted input: metadata raw length, per-file row and segment counts have hard caps checked before allocation; metadata counts are never used directly for preallocation; entry names rejecting `..`, drive letters, and absolute paths make writes outside the output directory impossible; the outer container is CRC-checked before parsing. All limits sit far above legitimate archive sizes — see [FORMAT.md](FORMAT.md), section 8.
